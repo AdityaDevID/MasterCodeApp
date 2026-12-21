@@ -1,0 +1,52 @@
+name: Build APK
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: build
+permissions: { contents: write }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      REPO: ${{ secrets.GH_REPO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Keystore
+        run: |
+          set -euo pipefail
+          if [ -z "$KS_B64" ]; then
+            [ -n "$GH_TOKEN" ] && [ -n "$REPO" ] || { echo "Isi secret GH_PAT dan GH_REPO"; exit 1; }
+            PASS=$(openssl rand -hex 24); echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore release.jks -alias mastercode -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=AdityaDevID"
+            printf %s "$PASS" | gh secret set KEYSTORE_PASSWORD -R "$REPO"
+            base64 -w0 release.jks | gh secret set KEYSTORE_BASE64 -R "$REPO"
+            echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+          else
+            echo "$KS_B64" | base64 -d > release.jks
+          fi
+      - name: Linux untuk terminal
+        run: |
+          set -euo pipefail
+          A=app/src/main/assets; mkdir -p $A/bin deb
+          M=https://packages.termux.dev/apt/termux-main
+          curl -fsSL $M/dists/stable/main/binary-aarch64/Packages -o Packages
+          for p in proot libtalloc libandroid-shmem; do
+            f=$(awk -v p=$p '$1=="Package:"{n=$2} $1=="Filename:"&&n==p{print $2}' Packages)
+            curl -fsSL "$M/$f" -o $p.deb; dpkg-deb -x $p.deb deb
+          done
+          U=deb/data/data/com.termux/files/usr
+          cp -L $U/bin/proot $U/libexec/proot/loader $U/lib/libtalloc.so.2 $U/lib/libandroid-shmem.so $A/bin/
+          curl -fsSL https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.0-aarch64.tar.gz -o $A/rootfs.bin
+      - run: gradle assembleRelease
+      - name: Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MasterCode.apk
+          gh release create "v1.0.${{ github.run_number }}" MasterCode.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MasterCode 1.0.${{ github.run_number }}" --notes "by AdityaDevID"
