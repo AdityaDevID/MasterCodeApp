@@ -25,51 +25,90 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+
 import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         setContent {
-            MaterialTheme(darkColorScheme(primary = Color(0xFF006CFF), onPrimary = Color.White, background = Color(0xFF0D1117), surface = Color(0xFF0D1117), surfaceVariant = Color(0xFF161B22), outline = Color(0xFF30363D))) {
+            MaterialTheme(darkColorScheme(primary = Color(0xFF2F81F7), onPrimary = Color.White, background = Base, surface = Base,
+                surfaceVariant = Panel, surfaceContainer = Panel, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF1F3A63))) {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) { App() }
             }
         }
     }
 }
 
+val Base = Color(0xFF0D1117); val Panel = Color(0xFF161B22); val Line = Color(0xFF30363D); val Muted = Color(0xFF8B949E)
 val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+
+@Composable
+fun McCard(onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val m = modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Panel)
+        .border(1.dp, Line, RoundedCornerShape(16.dp))
+    Column((if (onClick != null) m.clickable(onClick = onClick) else m).padding(14.dp), content = content)
+}
+
+@Composable
+fun Chips(all: List<String>, selected: String, pick: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        all.forEach { FilterChip(selected == it, { pick(it) }, { Text(it) }, Modifier.padding(end = 6.dp), shape = RoundedCornerShape(50)) }
+    }
+}
 
 @Composable
 fun App() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("mc", 0) }
     var token by remember { mutableStateOf(prefs.getString("token", "")!!) }
-    var terminal by remember { mutableStateOf(false) }
+    var nav by remember { mutableStateOf("Dashboard") }
     val work = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
-
+    val s = remember(token) { GitState() }
     if (token.isEmpty()) {
         var input by remember { mutableStateOf("") }
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("MasterCode", style = MaterialTheme.typography.headlineLarge)
-            Text("by AdityaDevID • token hanya disimpan di HP ini")
-            OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("GitHub token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            Button({ token = input.trim(); prefs.edit().putString("token", token).apply() }, enabled = input.isNotBlank()) { Text("Login") }
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(painterResource(R.drawable.logo), "MasterCode", Modifier.size(140.dp))
+            McCard {
+                Text("Masuk ke MasterCode", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Token hanya disimpan di HP ini", color = Muted)
+                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("GitHub token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                Button({ token = input.trim(); prefs.edit().putString("token", token).apply() }, Modifier.fillMaxWidth(), enabled = input.isNotBlank()) { Text("Login dengan token") }
+            }
+            Text("by AdityaDevID • github.com/AdityaDevID", color = Muted, fontSize = 12.sp)
         }
-        return
-    }
-    Column {
-        Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton({ terminal = false }) { Text("GitHub") }
-            TextButton({ terminal = true }) { Text("Terminal") }
-            Spacer(Modifier.weight(1f))
-            TextButton({ prefs.edit().clear().apply(); token = "" }) { Text("Logout") }
-        }
-        val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        // GitHub tetap hidup agar editan tidak hilang saat pindah ke Terminal
-        Box(Modifier.weight(1f)) {
-            val gh = remember(token) { GitState() }
-            if (terminal) Terminal() else holder.SaveableStateProvider("gh") { GitHub(Api(token), gh, work) }
+    } else {
+        val api = remember(token) { Api(token) }
+        Column {
+            Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp).clip(CircleShape))
+                Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                TextButton({ prefs.edit().clear().apply(); token = ""; nav = "Dashboard" }) { Text("Logout") }
+            }
+            HorizontalDivider()
+            Box(Modifier.weight(1f)) {
+                when {
+                    nav == "Terminal" -> Terminal()
+                    s.repo.isNotEmpty() -> RepoScreen(api, s, work)
+                    nav == "Jelajah" -> Explore(api, s)
+                    else -> Dashboard(api, s)
+                }
+            }
+            NavigationBar(containerColor = Panel) {
+                listOf("Dashboard" to "⌂", "Jelajah" to "⌕", "Terminal" to ">_").forEach { (n, icon) ->
+                    NavigationBarItem(nav == n, {
+                        // jangan buang editan yang belum di-commit
+                        if (n != "Terminal" && (s.file == null || s.text == s.original)) { s.repo = ""; s.file = null }
+                        nav = n
+                    }, { Text(icon, fontSize = 18.sp) }, label = { Text(n) })
+                }
+            }
         }
     }
 }
@@ -81,21 +120,23 @@ class GitState {
     var sha = ""
     var original = ""
     var text by mutableStateOf("")
-    var issues by mutableStateOf(false)
     var tab by mutableStateOf("File")
     var branch by mutableStateOf("")
+    fun open(name: String) { path = ""; branch = ""; tab = "File"; file = null; repo = name }
 }
 
 @Composable
-fun GitHub(api: Api, s: GitState, work: File) {
+fun RepoScreen(api: Api, s: GitState, work: File) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var rows by remember { mutableStateOf(listOf<JSONObject>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    // remember(key): daftar lama langsung dibuang saat pindah folder (penyebab crash)
+    var rows by remember(s.repo, s.path, s.branch) { mutableStateOf(listOf<JSONObject>()) }
+    val query = if (s.branch.isEmpty()) "" else "?ref=${s.branch}"
 
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
     fun go(block: suspend () -> Unit) {
@@ -106,48 +147,39 @@ fun GitHub(api: Api, s: GitState, work: File) {
             busy = false
         }
     }
-
     LaunchedEffect(s.repo, s.path, s.branch, reload) {
-        rows = emptyList(); error = ""; busy = true
+        error = ""
         try {
-            rows = when {
-                s.repo.isEmpty() -> {
-                    val all = mutableListOf<JSONObject>()
-                    var page = 1
-                    do { val r = api.list("/user/repos?sort=updated&per_page=100&page=${page++}"); all += r } while (r.size == 100)
-                    all
-                }
-                s.issues -> api.list("/repos/${s.repo}/issues?per_page=100")
-                else -> api.list(api.contents(s.repo, s.path) + if (s.branch.isEmpty()) "" else "?ref=${s.branch}").sortedBy { it.getString("type") + it.getString("name") }
-            }
-        } catch (e: CancellationException) { throw e } catch (e: ApiError) {
-            if (!(e.code == 404 && s.repo.isNotEmpty() && s.path.isEmpty())) error = e.message!!
-        } catch (e: Exception) { error = e.message ?: "Gagal" }
-        busy = false
+            rows = api.list(api.contents(s.repo, s.path) + query).sortedBy { it.optString("type") + it.optString("name") }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (!(e is ApiError && e.code == 404 && s.path.isEmpty())) error = e.message ?: "Gagal"
+        }
     }
-
     fun back() {
         val close: () -> Unit = {
             when {
                 s.file != null -> { s.file = null; reload++ }
-                s.issues -> s.issues = false
+                s.tab != "File" -> s.tab = "File"
                 s.path.isNotEmpty() -> s.path = s.path.substringBeforeLast('/', "")
-                else -> { s.repo = ""; s.branch = ""; s.tab = "File" }
+                else -> s.repo = ""
             }
         }
         if (s.file != null && s.text != s.original) confirm = "Buang perubahan?" to close else close()
     }
-    BackHandler(s.repo.isNotEmpty()) { back() }
-
+    BackHandler { back() }
     confirm?.let { (title, action) ->
         AlertDialog({ confirm = null }, { TextButton({ confirm = null; action() }) { Text("Ya") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Batal") } }, title = { Text(title) })
     }
-
     Column(Modifier.padding(horizontal = 12.dp)) {
-        if (s.repo.isNotEmpty()) Row {
-            TextButton({ back() }) { Text("←") }
-            Text("${s.repo}/${s.file ?: s.path}", Modifier.weight(1f).padding(top = 12.dp), maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ back() }) { Text("←", fontSize = 20.sp) }
+            Column(Modifier.weight(1f)) {
+                Text(s.repo, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("⑂ ${s.branch.ifEmpty { "default" }}  /${s.file ?: s.path}", color = Muted, fontSize = 12.sp, maxLines = 1)
+            }
+            TextButton({ go { api.call("/user/starred/${s.repo}", "PUT"); toast("Diberi bintang") } }) { Text("★ Star") }
+            TextButton({ go { api.call("/repos/${s.repo}/forks", "POST"); toast("Fork dibuat") } }) { Text("⑂ Fork") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -173,59 +205,36 @@ fun GitHub(api: Api, s: GitState, work: File) {
             }
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Pesan commit") }, singleLine = true)
             OutlinedTextField(s.text, { s.text = it }, Modifier.fillMaxSize(), textStyle = mono)
-            return@Column
-        }
-        if (s.repo.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("File", "Commits", "Branch", "Issues", "PR", "Releases", "Actions", "Kolab").forEach {
-                    FilterChip(s.tab == it, { s.tab = it }, { Text(it) }, Modifier.padding(end = 6.dp))
-                }
-            }
-            if (s.branch.isNotEmpty()) Text("Branch: ${s.branch}")
-            if (s.tab != "File") { key(s.tab) { RepoTab(api, s) }; return@Column }
-        }
-        Row {
-            OutlinedTextField(name, { name = it }, Modifier.weight(1f), singleLine = true,
-                label = { Text(if (s.repo.isEmpty()) "Nama repo baru (private)" else if (s.issues) "Judul issue baru" else "Nama file baru") })
-            TextButton({
-                val n = name.trim()
-                if (n.isEmpty()) return@TextButton
-                if (s.repo.isNotEmpty() && !s.issues) {
-                    val p = if (s.path.isEmpty()) n else "${s.path}/$n"
-                    s.sha = ""; s.original = ""; s.text = ""; s.file = p; name = ""
-                } else go {
-                    if (s.issues) api.call("/repos/${s.repo}/issues", "POST", JSONObject().put("title", n))
-                    else api.call("/user/repos", "POST", JSONObject().put("name", n).put("private", true).put("auto_init", true))
-                    name = ""; reload++
-                }
-            }, enabled = !busy) { Text("Buat") }
-        }
-        if (s.repo.isNotEmpty()) UploadBar(api, s) { reload++ }
-        LazyColumn {
-            items(rows) { r ->
-                val label = when {
-                    s.repo.isEmpty() -> r.getString("full_name")
-                    s.issues -> "#${r.getInt("number")} ${r.getString("title")}"
-                    else -> (if (r.getString("type") == "dir") "📁 " else "📄 ") + r.getString("name")
-                }
-                Text(label, Modifier.fillMaxWidth().clickable(enabled = !busy && !s.issues) {
-                    name = ""
-                    when {
-                        s.repo.isEmpty() -> { s.path = ""; s.repo = label }
-                        r.getString("type") == "dir" -> s.path = r.getString("path")
-                        else -> go {
-                            val f = JSONObject(api.call(api.contents(s.repo, r.getString("path")) + if (s.branch.isEmpty()) "" else "?ref=${s.branch}"))
-                            if (f.optString("encoding") != "base64") throw Exception("File terlalu besar (>1 MB) atau bukan file biasa")
-                            val bytes = Base64.decode(f.getString("content"), Base64.DEFAULT)
-                            val t = String(bytes)
-                            if (!t.toByteArray().contentEquals(bytes) || 0.toByte() in bytes) throw Exception("File biner tidak bisa diedit")
-                            s.sha = f.getString("sha"); s.original = t; s.text = t; s.file = r.getString("path")
+        } else {
+            Chips(listOf("File", "README", "Commits", "Branch", "Issues", "PR", "Releases", "Actions", "Secrets", "Kolab", "Setting"), s.tab) { s.tab = it }
+            when (s.tab) {
+                "File" -> LazyColumn {
+                    item {
+                        UploadBar(api, s) { reload++ }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Nama file baru") }, singleLine = true)
+                            TextButton({
+                                val n = name.trim()
+                                if (n.isNotEmpty()) { s.sha = ""; s.original = ""; s.text = ""; s.file = if (s.path.isEmpty()) n else "${s.path}/$n"; name = "" }
+                            }) { Text("Buat") }
                         }
                     }
-                }.padding(vertical = 14.dp))
-                HorizontalDivider()
+                    items(rows) { r ->
+                        McCard({
+                            if (r.optString("type") == "dir") s.path = r.optString("path") else go {
+                                val f = JSONObject(api.call(api.contents(s.repo, r.optString("path")) + query))
+                                if (f.optString("encoding") != "base64") throw Exception("File terlalu besar (>1 MB)")
+                                val bytes = Base64.decode(f.getString("content"), Base64.DEFAULT)
+                                val text = String(bytes)
+                                if (0.toByte() in bytes || !text.toByteArray().contentEquals(bytes)) throw Exception("File biner tidak bisa diedit")
+                                s.sha = f.getString("sha"); s.original = text; s.text = text; s.file = r.optString("path")
+                            }
+                        }) { Text((if (r.optString("type") == "dir") "📁  " else "📄  ") + r.optString("name")) }
+                    }
+                }
+                "README", "Secrets", "Setting" -> key(s.tab) { Extra(api, s) }
+                else -> key(s.tab) { RepoTab(api, s) }
             }
         }
     }
 }
-
