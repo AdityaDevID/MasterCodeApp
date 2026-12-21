@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(darkColorScheme(primary = Color(0xFF2F81F7), onPrimary = Color.White, background = Base, surface = Base,
                 surfaceVariant = Panel, surfaceContainer = Panel, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF1F3A63))) {
-                Surface(Modifier.fillMaxSize().safeDrawingPadding()) { App() }
+                Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
             }
         }
     }
@@ -71,6 +71,7 @@ fun App() {
     var nav by remember { mutableStateOf("Dashboard") }
     val work = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
     val s = remember(token) { GitState() }
+    val editing = s.repo.isNotEmpty() && s.file != null && nav != "Terminal"
     if (token.isEmpty()) {
         var input by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -86,12 +87,12 @@ fun App() {
     } else {
         val api = remember(token) { Api(token) }
         Column {
-            Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!editing) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp).clip(CircleShape))
                 Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 TextButton({ prefs.edit().clear().apply(); token = ""; nav = "Dashboard" }) { Text("Logout") }
             }
-            HorizontalDivider()
+
             Box(Modifier.weight(1f)) {
                 when {
                     nav == "Terminal" -> Terminal()
@@ -100,11 +101,11 @@ fun App() {
                     else -> Dashboard(api, s)
                 }
             }
-            NavigationBar(containerColor = Panel) {
+            if (!editing) NavigationBar(containerColor = Panel) {
                 listOf("Dashboard" to "⌂", "Jelajah" to "⌕", "Terminal" to ">_").forEach { (n, icon) ->
                     NavigationBarItem(nav == n, {
                         // jangan buang editan yang belum di-commit
-                        if (n != "Terminal" && (s.file == null || s.text == s.original)) { s.repo = ""; s.file = null }
+                        if (n != "Terminal") { s.repo = ""; s.file = null }
                         nav = n
                     }, { Text(icon, fontSize = 18.sp) }, label = { Text(n) })
                 }
@@ -117,9 +118,7 @@ class GitState {
     var repo by mutableStateOf("")
     var path by mutableStateOf("")
     var file by mutableStateOf<String?>(null)
-    var sha = ""
-    var original = ""
-    var text by mutableStateOf("")
+    val docs = mutableStateListOf<Doc>()
     var tab by mutableStateOf("File")
     var branch by mutableStateOf("")
     fun open(name: String) { path = ""; branch = ""; tab = "File"; file = null; repo = name }
@@ -164,14 +163,15 @@ fun RepoScreen(api: Api, s: GitState, work: File) {
                 else -> s.repo = ""
             }
         }
-        if (s.file != null && s.text != s.original) confirm = "Buang perubahan?" to close else close()
+        close()
     }
     BackHandler { back() }
     confirm?.let { (title, action) ->
         AlertDialog({ confirm = null }, { TextButton({ confirm = null; action() }) { Text("Ya") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Batal") } }, title = { Text(title) })
     }
-    Column(Modifier.padding(horizontal = 12.dp)) {
+    if (s.file != null) Editor(api, s, work) { back() }
+    else Column(Modifier.padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton({ back() }) { Text("←", fontSize = 20.sp) }
             Column(Modifier.weight(1f)) {
@@ -183,30 +183,7 @@ fun RepoScreen(api: Api, s: GitState, work: File) {
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-        val file = s.file
-        if (file != null) {
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                Button({ go {
-                    val body = JSONObject().put("message", name.ifBlank { "Update $file via MasterCode" })
-                        .put("content", Base64.encodeToString(s.text.toByteArray(), Base64.NO_WRAP))
-                    if (s.sha.isNotEmpty()) body.put("sha", s.sha)
-                    if (s.branch.isNotEmpty()) body.put("branch", s.branch)
-                    val sent = s.text
-                    val res = JSONObject(api.call(api.contents(s.repo, file), "PUT", body))
-                    s.sha = res.getJSONObject("content").getString("sha"); s.original = sent; toast("Ter-commit")
-                } }, enabled = !busy) { Text("Commit") }
-                TextButton({
-                    File(work, file.substringAfterLast('/')).writeText(s.text); toast("Disimpan ke workspace")
-                }) { Text("Simpan lokal") }
-                if (s.sha.isNotEmpty()) TextButton({ confirm = "Hapus $file?" to { go {
-                    api.call(api.contents(s.repo, file), "DELETE", JSONObject().put("message", "Delete $file").put("sha", s.sha).apply { if (s.branch.isNotEmpty()) put("branch", s.branch) })
-                    s.file = null; reload++
-                } } }) { Text("Hapus") }
-            }
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Pesan commit") }, singleLine = true)
-            OutlinedTextField(s.text, { s.text = it }, Modifier.fillMaxSize(), textStyle = mono)
-        } else {
-            Chips(listOf("File", "README", "Commits", "Branch", "Issues", "PR", "Releases", "Actions", "Secrets", "Kolab", "Setting"), s.tab) { s.tab = it }
+            Chips(listOf("File", "README", "Commits", "Branch", "Issues", "PR", "Releases", "Actions", "Terminal", "Secrets", "Kolab", "Setting"), s.tab) { s.tab = it }
             when (s.tab) {
                 "File" -> LazyColumn {
                     item {
@@ -215,26 +192,19 @@ fun RepoScreen(api: Api, s: GitState, work: File) {
                             OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Nama file baru") }, singleLine = true)
                             TextButton({
                                 val n = name.trim()
-                                if (n.isNotEmpty()) { s.sha = ""; s.original = ""; s.text = ""; s.file = if (s.path.isEmpty()) n else "${s.path}/$n"; name = "" }
+                                if (n.isNotEmpty()) { val p = if (s.path.isEmpty()) n else "${s.path}/$n"; if (s.docs.none { it.key == s.key(p) }) s.docs.add(Doc(s.key(p), p, "", "")); s.file = p; name = "" }
                             }) { Text("Buat") }
                         }
                     }
                     items(rows) { r ->
                         McCard({
-                            if (r.optString("type") == "dir") s.path = r.optString("path") else go {
-                                val f = JSONObject(api.call(api.contents(s.repo, r.optString("path")) + query))
-                                if (f.optString("encoding") != "base64") throw Exception("File terlalu besar (>1 MB)")
-                                val bytes = Base64.decode(f.getString("content"), Base64.DEFAULT)
-                                val text = String(bytes)
-                                if (0.toByte() in bytes || !text.toByteArray().contentEquals(bytes)) throw Exception("File biner tidak bisa diedit")
-                                s.sha = f.getString("sha"); s.original = text; s.text = text; s.file = r.optString("path")
-                            }
+                            if (r.optString("type") == "dir") s.path = r.optString("path") else go { s.load(api, r.optString("path")) }
                         }) { Text((if (r.optString("type") == "dir") "📁  " else "📄  ") + r.optString("name")) }
                     }
                 }
                 "README", "Secrets", "Setting" -> key(s.tab) { Extra(api, s) }
+                "Terminal" -> Terminal(api.token, s.repo)
                 else -> key(s.tab) { RepoTab(api, s) }
             }
-        }
     }
 }

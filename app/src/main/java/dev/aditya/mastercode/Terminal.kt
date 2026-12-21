@@ -8,6 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.input.ImeAction
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -62,26 +69,41 @@ object Shell {
         }
     }
 
-    fun send(c: String) {
-        add("$ $c\n")
+    fun send(c: String, label: String = c) {
+        add("$ $label\n")
         thread { runCatching { proc!!.outputStream.apply { write("$c\n".toByteArray()); flush() } }.onFailure { add("Shell belum siap\n") } }
     }
     fun restart(ctx: Context) { proc?.destroy(); proc = null; out = ""; start(ctx) }
 }
 
 @Composable
-fun Terminal() {
+fun Terminal(token: String = "", repo: String = "") {
     val ctx = LocalContext.current
     var cmd by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
+    val green = Color(0xFF3FB950)
+    fun run() { if (cmd.trim() == "clear") Shell.out = "" else Shell.send(cmd); cmd = "" }
     LaunchedEffect(Unit) { Shell.start(ctx.applicationContext) }
-    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-    Column(Modifier.padding(8.dp)) {
-        Text(Shell.out, Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll), style = mono)
-        Row {
-            OutlinedTextField(cmd, { cmd = it }, Modifier.weight(1f), textStyle = mono, singleLine = true)
-            TextButton({ Shell.send(cmd); cmd = "" }) { Text("Run") }
-            TextButton({ Shell.restart(ctx.applicationContext) }) { Text("Restart") }
+    LaunchedEffect(scroll.maxValue) { scroll.animateScrollTo(scroll.maxValue) }
+    Column(Modifier.fillMaxSize().background(Color(0xFF010409))) {
+        Row(Modifier.fillMaxWidth().background(Panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(0xFFFF5F56, 0xFFFFBD2E, 0xFF27C93F).forEach { Box(Modifier.padding(end = 6.dp).size(10.dp).clip(CircleShape).background(Color(it))) }
+            Text("Terminal", Modifier.weight(1f), color = Muted, fontSize = 12.sp)
+            Text("Restart", Modifier.clickable { Shell.restart(ctx.applicationContext) }, color = Muted, fontSize = 12.sp)
+        }
+        Text(Shell.out, Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(10.dp), style = mono, color = Color(0xFFC9D1D9))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (repo.isNotEmpty()) TextButton({
+                val dir = repo.substringAfter('/')
+                // token hanya ada di environment shell, tidak ditulis ke file atau layar
+                Shell.send("export GH_TOKEN='$token'; command -v git >/dev/null || apk add git; git config --global credential.helper '!f(){ echo username=x-access-token; echo password=\$GH_TOKEN; };f'; cd /root/workspace; [ -d '$dir' ] || git clone https://github.com/$repo.git; cd '$dir'", "clone $repo")
+            }) { Text("Clone repo ini") }
+            listOf("ls -la", "cd ..", "git status", "git pull", "clear").forEach { c -> TextButton({ cmd = c; run() }) { Text(c, style = mono) } }
+        }
+        Row(Modifier.padding(10.dp)) {
+            Text("➜ ", color = green, style = mono)
+            BasicTextField(cmd, { cmd = it }, Modifier.weight(1f), textStyle = mono.copy(color = Color.White), singleLine = true,
+                cursorBrush = SolidColor(green), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { run() }))
         }
     }
 }
