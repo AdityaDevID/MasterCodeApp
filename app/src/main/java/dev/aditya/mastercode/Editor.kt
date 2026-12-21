@@ -43,11 +43,11 @@ suspend fun GitState.load(api: Api, path: String) {
 }
 
 private val rules = listOf(
-    Regex("\\b\\d+(\\.\\d+)?\\b") to Color(0xFFB5CEA8),
-    Regex("\\b(fun|val|var|class|object|import|package|return|if|else|for|while|when|const|let|function|export|default|from|async|await|def|public|private|new|try|catch|true|false|null|this|interface|type|struct|fn|use)\\b") to Color(0xFF569CD6),
-    Regex("</?[A-Za-z][\\w.-]*") to Color(0xFF4EC9B0),
-    Regex("\"(\\\\.|[^\"\\\\\n])*\"|'(\\\\.|[^'\\\\\n])*'|`[^`]*`") to Color(0xFFCE9178),
-    Regex("(?m)(//.*|^\\s*#.*)$|/\\*[\\s\\S]*?\\*/|<!--[\\s\\S]*?-->") to Color(0xFF6A9955),
+    Regex("\\b\\d+(\\.\\d+)?\\b") to Color(0xFFA5D6FF),
+    Regex("\\b(fun|val|var|class|object|import|package|return|if|else|for|while|when|const|let|function|export|default|from|async|await|def|public|private|new|try|catch|true|false|null|this|interface|type|struct|fn|use)\\b") to Color(0xFFFF7B72),
+    Regex("</?[A-Za-z][\\w.-]*") to Color(0xFFD2A8FF),
+    Regex("\"(\\\\.|[^\"\\\\\n])*\"|'(\\\\.|[^'\\\\\n])*'|`[^`]*`") to Color(0xFFA5D6FF),
+    Regex("(?m)(//.*|^\\s*#.*)$|/\\*[\\s\\S]*?\\*/|<!--[\\s\\S]*?-->") to Color(0xFF8B949E),
 )
 
 private val highlight = VisualTransformation { src ->
@@ -60,6 +60,16 @@ private val highlight = VisualTransformation { src ->
 private fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) =
     Text(label, Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
         color = if (enabled) Color(0xFFE6EDF3) else Muted, fontSize = 13.sp)
+
+@Composable
+private fun Btn(icon: Triple<Float, Float, String>, label: String = "", tint: Color = Color(0xFFD1D5DB), border: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(Modifier.padding(3.dp).clip(shape).then(if (border) Modifier.border(1.dp, Line, shape) else Modifier).clickable(onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Ic(icon, tint, 13.dp)
+        if (label.isNotEmpty()) Text("  $label", color = tint, fontSize = 12.sp)
+    }
+}
 
 @Composable
 fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
@@ -127,26 +137,27 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Base)) {
         Row(Modifier.fillMaxWidth().background(Panel).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(if (side) "✕" else "☰") { side = !side }
+            Btn(if (side) Fa.Xmark else Fa.Bars, border = false) { side = !side }
+            Btn(Fa.Left, border = false, onClick = exit)
             Text(s.repo.substringAfter('/'), Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 1)
             Row(Modifier.weight(2f, fill = false).horizontalScroll(rememberScrollState())) {
-                if (dirty.isNotEmpty()) Action("⎇ ${dirty.size} Perubahan", !busy) { commit = true }
-                Action("⚗ Test") { s.tab = "Actions"; side = true }
-                Action(">_ Terminal") { term = !term }
-                Action("⤓ ZIP") { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                if (dirty.isNotEmpty()) Btn(Fa.Commit, "${dirty.size}", Color(0xFFFDE047)) { commit = true }
+                Btn(Fa.Flask, tint = Color(0xFF4ADE80)) { s.tab = "Actions"; side = true }
+                Btn(Fa.Term, tint = Color(0xFF2F81F7)) { term = !term }
+                Btn(Fa.Down) { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                     android.net.Uri.parse("https://github.com/${s.repo}/archive/${s.branch.ifEmpty { "HEAD" }}.zip"))) }
-                Action("⧉ Copy", !busy) { go { api.call("/repos/${s.repo}/forks", "POST"); status = "Repo disalin ke akunmu" } }
-                Action("★") { go { api.call("/user/starred/${s.repo}", "PUT"); status = "Diberi bintang" } }
-                Action("⑂ ${s.branch.ifEmpty { "default" }}") { s.tab = "Branch"; side = true }
+                Btn(Fa.Copy) { go { api.call("/repos/${s.repo}/forks", "POST"); status = "Repo disalin ke akunmu" } }
+                Btn(Fa.Star) { go { api.call("/user/starred/${s.repo}", "PUT"); status = "Diberi bintang" } }
+                Btn(Fa.Branch, s.branch.ifEmpty { "default" }) { s.tab = "Branch"; side = true }
             }
         }
         HorizontalDivider(color = Line)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            Column(Modifier.fillMaxSize().background(Color(0xFF1E1E1E))) {
+            Column(Modifier.fillMaxSize().background(Base)) {
                 Row(Modifier.fillMaxWidth().background(Panel).horizontalScroll(rememberScrollState())) {
                     mine.forEach { d ->
-                        Row(Modifier.background(if (d.path == s.file) Color(0xFF1E1E1E) else Panel)) {
+                        Row(Modifier.background(if (d.path == s.file) Base else Panel)) {
                             Action(d.path.substringAfterLast('/') + if (d.text.text != d.original) " ●" else "") { s.file = d.path }
                             Action("×") { if (d.text.text != d.original) close = d else remove(d) }
                         }
@@ -156,17 +167,17 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                     Text("Pilih file dari sidebar untuk mulai edit, atau buat file baru.", color = Muted)
                 } else {
                     Row {
-                        Action("⤓ Simpan lokal") { java.io.File(work, doc.path.substringAfterLast('/')).writeText(doc.text.text); status = "Disimpan ke workspace" }
-                        Action("🗑 Hapus", !busy && doc.sha.isNotEmpty()) { delete = true }
+                        Btn(Fa.Save, "Simpan lokal") { java.io.File(work, doc.path.substringAfterLast('/')).writeText(doc.text.text); status = "Disimpan ke workspace" }
+                        if (doc.sha.isNotEmpty()) Btn(Fa.Trash, "Hapus", Color(0xFFF87171)) { delete = true }
                     }
-                    val code = mono.copy(color = Color(0xFFD4D4D4), lineHeight = 19.sp)
+                    val code = mono.copy(color = Color(0xFFE6EDF3), fontSize = 14.sp, lineHeight = 21.sp)
                     key(doc.key) {
                         Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             Text((1..doc.text.text.count { it == '\n' } + 1).joinToString("\n"), Modifier.padding(horizontal = 8.dp),
-                                style = code.copy(color = Color(0xFF858585), textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                                style = code.copy(color = Color(0xFF6E7681), textAlign = androidx.compose.ui.text.style.TextAlign.End))
                             Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                                 BasicTextField(doc.text, { doc.text = it }, Modifier.widthIn(min = 1000.dp), textStyle = code,
-                                    cursorBrush = SolidColor(Color.White), visualTransformation = highlight)
+                                    cursorBrush = SolidColor(Color(0xFF2F81F7)), visualTransformation = highlight)
                             }
                         }
                     }
@@ -177,14 +188,21 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("File" to "Files", "Commits" to "Logs", "Issues" to "Issues", "PR" to "PR", "Releases" to "Release", "Setting" to "Setting",
                             "Branch" to "Branch", "Actions" to "Actions", "README" to "README", "Secrets" to "Secrets", "Kolab" to "Kolab").forEach { (id, label) ->
-                            Action(label, s.tab != id) { s.tab = id }
+                            val on = s.tab == id
+                            val c = if (on) Color(0xFF2F81F7) else Muted
+                            Column(Modifier.clickable { s.tab = id }.width(62.dp).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Ic(mapOf("File" to Fa.Code, "Commits" to Fa.History, "Issues" to Fa.Issue, "PR" to Fa.Pr, "Releases" to Fa.Tag, "Setting" to Fa.Gear,
+                                    "Branch" to Fa.Branch, "Actions" to Fa.Play, "README" to Fa.Book, "Secrets" to Fa.Key, "Kolab" to Fa.Users)[id]!!, c)
+                                Text(label, color = c, fontSize = 10.sp)
+                                Box(Modifier.padding(top = 4.dp).height(2.dp).width(40.dp).background(if (on) c else Color.Transparent))
+                            }
                         }
                     }
                     HorizontalDivider(color = Line)
                     when (s.tab) {
                         "File" -> LazyColumn(Modifier.padding(horizontal = 8.dp)) {
                             item {
-                                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari file...") }, singleLine = true)
+                                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari file...", fontSize = 12.sp) }, leadingIcon = { Ic(Fa.Search, Muted, 11.dp) }, singleLine = true, shape = RoundedCornerShape(8.dp))
                                 UploadBar(api, s) { reload++ }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(fresh, { fresh = it }, Modifier.weight(1f), placeholder = { Text("File baru di /${s.path}") }, singleLine = true)
@@ -200,14 +218,17 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                             val visible = if (search.isNotBlank()) tree.filter { !it.second && it.first.contains(search, true) }
                                 else tree.filter { (p, _) -> p.split('/').dropLast(1).runningReduce { a, b -> "$a/$b" }.all { it in opened } }
                             items(visible) { (p, dir) ->
-                                Text((if (!dir) "📄 " else if (p in opened) "⌄ 📂 " else "› 📁 ") + if (search.isBlank()) p.substringAfterLast('/') else p,
-                                    Modifier.fillMaxWidth().background(if (p == s.file) Color(0xFF1F3A63) else Color.Transparent)
-                                        .clickable {
-                                            if (dir) { opened = if (p in opened) opened - p else opened + p; s.path = if (p in opened) p else "" }
-                                            else go { s.load(api, p); side = false }
-                                        }
-                                        .padding(start = if (search.isBlank()) (4 + 14 * p.count { it == '/' }).dp else 4.dp, top = 8.dp, bottom = 8.dp),
-                                    color = Color(0xFFE6EDF3), fontSize = 13.sp, maxLines = 1)
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (p == s.file) Color(0xFF2F81F7).copy(alpha = .15f) else Color.Transparent)
+                                    .clickable {
+                                        if (dir) { opened = if (p in opened) opened - p else opened + p; s.path = if (p in opened) p else "" }
+                                        else go { s.load(api, p); side = false }
+                                    }
+                                    .padding(start = if (search.isBlank()) (8 + 14 * p.count { it == '/' }).dp else 8.dp, top = 7.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (dir) Ic(if (p in opened) Fa.ChevDown else Fa.Right, Muted, 9.dp) else Spacer(Modifier.width(9.dp))
+                                    Ic(if (!dir) Fa.File else if (p in opened) Fa.FolderOpen else Fa.Folder, if (dir) Color(0xFF2F81F7) else Muted, 13.dp)
+                                    Text(if (search.isBlank()) p.substringAfterLast('/') else p, color = Color(0xFFD1D5DB), fontSize = 14.sp, maxLines = 1)
+                                }
                             }
                         }
                         "README", "Secrets", "Setting" -> key(s.tab) { Column(Modifier.padding(8.dp)) { Extra(api, s) } }
@@ -218,9 +239,9 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
         }
         AnimatedVisibility(term) { Box(Modifier.height(260.dp)) { Terminal(api.token, s.repo) } }
         val before = doc?.text?.let { it.text.take(it.selection.start) } ?: ""
-        Row(Modifier.fillMaxWidth().background(Color(0xFF007ACC)).padding(horizontal = 10.dp, vertical = 3.dp)) {
-            Text(status.ifEmpty { "⎇ ${s.branch.ifEmpty { "default" }}" }, Modifier.weight(1f), color = Color.White, fontSize = 11.sp, maxLines = 1)
-            if (doc != null) Text("Ln ${before.count { it == '\n' } + 1}, Col ${before.length - before.lastIndexOf('\n')}  UTF-8  ${doc.path.substringAfterLast('.')}", color = Color.White, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 10.dp, vertical = 3.dp)) {
+            Text(status.ifEmpty { "⎇ ${s.branch.ifEmpty { "default" }}" }, Modifier.weight(1f), color = Muted, fontSize = 11.sp, maxLines = 1)
+            if (doc != null) Text("Ln ${before.count { it == '\n' } + 1}, Col ${before.length - before.lastIndexOf('\n')}  UTF-8  ${doc.path.substringAfterLast('.')}", color = Muted, fontSize = 11.sp)
         }
     }
 }

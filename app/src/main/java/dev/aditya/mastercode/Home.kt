@@ -1,6 +1,11 @@
 package dev.aditya.mastercode
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -18,9 +23,22 @@ private fun arr(a: JSONArray) = List(a.length()) { a.getJSONObject(it) }
 
 @Composable
 private fun RepoCard(r: JSONObject, open: () -> Unit) = McCard(open) {
-    Text(r.str("full_name"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-    if (r.str("description").isNotEmpty()) Text(r.str("description"), color = Muted, maxLines = 2, fontSize = 13.sp)
-    Text("● ${r.str("language").ifEmpty { "—" }}   ★ ${r.optInt("stargazers_count")}   ⑂ ${r.optInt("forks_count")}   ${if (r.optBoolean("private")) "Private" else "Public"}", color = Muted, fontSize = 12.sp)
+    val blue = Color(0xFF2F81F7)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(36.dp).background(blue.copy(alpha = .15f), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Ic(if (r.optBoolean("private")) Fa.Lock else Fa.Globe, blue)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(r.str("name"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("${r.getJSONObject("owner").str("login")} • ${r.str("updated_at").take(10)}", color = Muted, fontSize = 11.sp)
+        }
+        Ic(Fa.Right, Muted, 11.dp)
+    }
+    if (r.str("description").isNotEmpty()) Text(r.str("description"), Modifier.padding(top = 8.dp), color = Muted, maxLines = 2, fontSize = 12.sp)
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(r.str("language"), "★ ${r.optInt("stargazers_count")}", "⑂ ${r.optInt("forks_count")}", if (r.optBoolean("private")) "Private" else "Public")
+            .filter { it.isNotEmpty() }.forEach { Text(it, Modifier.border(1.dp, Line, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp), color = Muted, fontSize = 11.sp) }
+    }
 }
 
 @Composable
@@ -57,13 +75,14 @@ fun Dashboard(api: Api, s: GitState) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { f ->
                         McCard({ filter = f }, Modifier.weight(1f)) {
+                            Ic(when (f) { "Private" -> Fa.Lock; "Bintang" -> Fa.Star; "Collaboration" -> Fa.Users; else -> Fa.Book }, Color(0xFF2F81F7), 16.dp)
                             Text("${repos.count { match(it, f) }}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             Text(if (f == "Semua") "Repository" else f, color = if (filter == f) MaterialTheme.colorScheme.primary else Muted)
                         }
                     }
                 }
             }
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Cari repository") }, singleLine = true)
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari repository...", fontSize = 13.sp) }, leadingIcon = { Ic(Fa.Search, Muted) }, shape = RoundedCornerShape(12.dp), singleLine = true)
             Row {
                 OutlinedTextField(fresh, { fresh = it }, Modifier.weight(1f), label = { Text("Repo baru (private)") }, singleLine = true)
                 TextButton({ scope.launch {

@@ -39,8 +39,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(b)
         setContent {
             MaterialTheme(darkColorScheme(primary = Color(0xFF2F81F7), onPrimary = Color.White, background = Base, surface = Base,
-                surfaceVariant = Panel, surfaceContainer = Panel, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF1F3A63))) {
-                Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
+                surfaceVariant = Panel, onSurface = Color(0xFFE6EDF3), onSurfaceVariant = Muted, surfaceContainer = Panel, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF1F3A63))) {
+                val d = Typography()
+                val f = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.sora))
+                MaterialTheme(typography = d.copy(bodyLarge = d.bodyLarge.copy(fontFamily = f), bodyMedium = d.bodyMedium.copy(fontFamily = f),
+                    bodySmall = d.bodySmall.copy(fontFamily = f), titleLarge = d.titleLarge.copy(fontFamily = f), labelLarge = d.labelLarge.copy(fontFamily = f),
+                    labelMedium = d.labelMedium.copy(fontFamily = f), headlineLarge = d.headlineLarge.copy(fontFamily = f))) {
+                    Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
+                }
             }
         }
     }
