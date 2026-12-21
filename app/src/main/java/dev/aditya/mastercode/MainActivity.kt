@@ -71,7 +71,7 @@ fun App() {
     var nav by remember { mutableStateOf("Dashboard") }
     val work = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
     val s = remember(token) { GitState() }
-    val editing = s.repo.isNotEmpty() && s.file != null && nav != "Terminal"
+    val editing = s.repo.isNotEmpty() && nav != "Terminal"
     if (token.isEmpty()) {
         var input by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -96,7 +96,7 @@ fun App() {
             Box(Modifier.weight(1f)) {
                 when {
                     nav == "Terminal" -> Terminal()
-                    s.repo.isNotEmpty() -> RepoScreen(api, s, work)
+                    s.repo.isNotEmpty() -> Editor(api, s, work) { s.repo = ""; s.file = null }
                     nav == "Jelajah" -> Explore(api, s)
                     else -> Dashboard(api, s)
                 }
@@ -124,87 +124,3 @@ class GitState {
     fun open(name: String) { path = ""; branch = ""; tab = "File"; file = null; repo = name }
 }
 
-@Composable
-fun RepoScreen(api: Api, s: GitState, work: File) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    var reload by remember { mutableIntStateOf(0) }
-    var name by remember { mutableStateOf("") }
-    var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    // remember(key): daftar lama langsung dibuang saat pindah folder (penyebab crash)
-    var rows by remember(s.repo, s.path, s.branch) { mutableStateOf(listOf<JSONObject>()) }
-    val query = if (s.branch.isEmpty()) "" else "?ref=${s.branch}"
-
-    fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
-    fun go(block: suspend () -> Unit) {
-        if (busy) return
-        scope.launch {
-            busy = true; error = ""
-            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "Gagal" }
-            busy = false
-        }
-    }
-    LaunchedEffect(s.repo, s.path, s.branch, reload) {
-        error = ""
-        try {
-            rows = api.list(api.contents(s.repo, s.path) + query).sortedBy { it.optString("type") + it.optString("name") }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (!(e is ApiError && e.code == 404 && s.path.isEmpty())) error = e.message ?: "Gagal"
-        }
-    }
-    fun back() {
-        val close: () -> Unit = {
-            when {
-                s.file != null -> { s.file = null; reload++ }
-                s.tab != "File" -> s.tab = "File"
-                s.path.isNotEmpty() -> s.path = s.path.substringBeforeLast('/', "")
-                else -> s.repo = ""
-            }
-        }
-        close()
-    }
-    BackHandler { back() }
-    confirm?.let { (title, action) ->
-        AlertDialog({ confirm = null }, { TextButton({ confirm = null; action() }) { Text("Ya") } },
-            dismissButton = { TextButton({ confirm = null }) { Text("Batal") } }, title = { Text(title) })
-    }
-    if (s.file != null) Editor(api, s, work) { back() }
-    else Column(Modifier.padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ back() }) { Text("←", fontSize = 20.sp) }
-            Column(Modifier.weight(1f)) {
-                Text(s.repo, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text("⑂ ${s.branch.ifEmpty { "default" }}  /${s.file ?: s.path}", color = Muted, fontSize = 12.sp, maxLines = 1)
-            }
-            TextButton({ go { api.call("/user/starred/${s.repo}", "PUT"); toast("Diberi bintang") } }) { Text("★ Star") }
-            TextButton({ go { api.call("/repos/${s.repo}/forks", "POST"); toast("Fork dibuat") } }) { Text("⑂ Fork") }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-            Chips(listOf("File", "README", "Commits", "Branch", "Issues", "PR", "Releases", "Actions", "Terminal", "Secrets", "Kolab", "Setting"), s.tab) { s.tab = it }
-            when (s.tab) {
-                "File" -> LazyColumn {
-                    item {
-                        UploadBar(api, s) { reload++ }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Nama file baru") }, singleLine = true)
-                            TextButton({
-                                val n = name.trim()
-                                if (n.isNotEmpty()) { val p = if (s.path.isEmpty()) n else "${s.path}/$n"; if (s.docs.none { it.key == s.key(p) }) s.docs.add(Doc(s.key(p), p, "", "")); s.file = p; name = "" }
-                            }) { Text("Buat") }
-                        }
-                    }
-                    items(rows) { r ->
-                        McCard({
-                            if (r.optString("type") == "dir") s.path = r.optString("path") else go { s.load(api, r.optString("path")) }
-                        }) { Text((if (r.optString("type") == "dir") "📁  " else "📄  ") + r.optString("name")) }
-                    }
-                }
-                "README", "Secrets", "Setting" -> key(s.tab) { Extra(api, s) }
-                "Terminal" -> Terminal(api.token, s.repo)
-                else -> key(s.tab) { RepoTab(api, s) }
-            }
-    }
-}
