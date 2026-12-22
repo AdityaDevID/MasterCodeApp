@@ -172,7 +172,7 @@ fun UploadBar(api: Api, s: GitState, done: () -> Unit) {
     }
     Row {
         Box {
-            Button({ open = true }, enabled = job == null) { Text("Upload") }
+            McButton({ open = true }, enabled = job == null) { Text("Upload") }
             DropdownMenu(open, { open = false }) {
                 listOf<Pair<String, () -> Unit>>(
                     "Upload File" to { many.launch("*/*") },
@@ -187,6 +187,6 @@ fun UploadBar(api: Api, s: GitState, done: () -> Unit) {
         }
         if (job != null) TextButton({ answer(false); job?.cancel() }) { Text("Batalkan") }
     }
-    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Judul commit upload (opsional)") }, singleLine = true)
+    McInput(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Judul commit upload (opsional)") }, singleLine = true)
     if (msg.isNotEmpty()) Text(msg, maxLines = 3)
 }

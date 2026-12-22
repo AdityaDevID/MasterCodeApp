@@ -118,7 +118,7 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
     if (delete && doc != null) AlertDialog({ delete = false }, { TextButton({ delete = false; go {
         api.call(api.contents(s.repo, doc.path), "DELETE", body("Delete ${doc.path}").put("sha", doc.sha)); remove(doc); reload++
     } }) { Text("Hapus") } }, dismissButton = { TextButton({ delete = false }) { Text("Batal") } }, title = { Text("Hapus ${doc.path}?") })
-    if (commit) AlertDialog({ commit = false }, { Button({ commit = false; go {
+    if (commit) AlertDialog({ commit = false }, { McButton({ commit = false; go {
         dirty.forEach { d ->
             val sent = d.text.text
             val b = body(message.ifBlank { "Update ${d.path} via MasterCode" })
@@ -131,7 +131,7 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
     } }) { Text("Commit") } }, title = { Text("Commit ${dirty.size} file") }, text = {
         Column {
             dirty.forEach { Text("● ${it.path}", color = Color(0xFFE3B341), fontSize = 12.sp) }
-            OutlinedTextField(message, { message = it }, label = { Text("Judul commit") })
+            McInput(message, { message = it }, label = { Text("Judul commit") })
         }
     })
 
@@ -157,20 +157,42 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
             Column(Modifier.fillMaxSize().background(Base)) {
                 Row(Modifier.fillMaxWidth().background(Panel).horizontalScroll(rememberScrollState())) {
                     mine.forEach { d ->
-                        Row(Modifier.background(if (d.path == s.file) Base else Panel)) {
-                            Action(d.path.substringAfterLast('/') + if (d.text.text != d.original) " ●" else "") { s.file = d.path }
-                            Action("×") { if (d.text.text != d.original) close = d else remove(d) }
+                        val on = d.path == s.file
+                        Column(Modifier.background(if (on) Base else Panel).width(IntrinsicSize.Max)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(d.path.substringAfterLast('/') + if (d.text.text != d.original) " ●" else "",
+                                    Modifier.clickable { s.file = d.path }.padding(start = 12.dp, top = 8.dp, bottom = 6.dp, end = 6.dp),
+                                    color = if (on) Color.White else Muted, fontSize = 12.sp)
+                                Text("×", Modifier.clickable { if (d.text.text != d.original) close = d else remove(d) }.padding(start = 4.dp, end = 10.dp, top = 6.dp, bottom = 6.dp), color = Muted, fontSize = 13.sp)
+                            }
+                            Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) Accent else Color.Transparent))
                         }
                     }
                 }
+                HorizontalDivider(color = Line)
                 if (doc == null) Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text("Pilih file dari sidebar untuk mulai edit, atau buat file baru.", color = Muted)
                 } else {
-                    Row {
-                        Btn(Fa.Save, "Simpan lokal") { java.io.File(work, doc.path.substringAfterLast('/')).writeText(doc.text.text); status = "Disimpan ke workspace" }
-                        if (doc.sha.isNotEmpty()) Btn(Fa.Trash, "Hapus", Color(0xFFF87171)) { delete = true }
+                    var menu by remember(doc.key) { mutableStateOf(false) }
+                    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Row(Modifier.fillMaxWidth().background(Panel.copy(alpha = .5f)).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(doc.path, Modifier.weight(1f), color = Color(0xFFD1D5DB), fontSize = 12.sp, maxLines = 1)
+                        Btn(Fa.Copy, tint = Muted, border = false) { clip.setText(AnnotatedString(doc.text.text)); status = "Isi file disalin" }
+                        if (doc.text.text != doc.original) {
+                            Box(Modifier.size(7.dp).background(Color(0xFFEAB308), CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            McButton({ commit = true }) { Text("Commit") }
+                        }
+                        Box {
+                            Text("⋮", Modifier.clickable { menu = true }.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFFD1D5DB), fontSize = 18.sp)
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Simpan lokal") }, { menu = false; java.io.File(work, doc.path.substringAfterLast('/')).writeText(doc.text.text); status = "Disimpan ke workspace" })
+                                if (doc.sha.isNotEmpty()) DropdownMenuItem({ Text("Hapus file", color = Color(0xFFF87171)) }, { menu = false; delete = true })
+                            }
+                        }
                     }
-                    val code = mono.copy(color = Color(0xFFE6EDF3), fontSize = 14.sp, lineHeight = 21.sp)
+                    HorizontalDivider(color = Line)
+                    val code = mono.copy(color = Color(0xFFE6EDF3), fontSize = 13.sp, lineHeight = 19.sp)
                     key(doc.key) {
                         Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             Text((1..doc.text.text.count { it == '\n' } + 1).joinToString("\n"), Modifier.padding(horizontal = 8.dp),
@@ -183,18 +205,19 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                     }
                 }
             }
+            if (side) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable { side = false })
             androidx.compose.animation.AnimatedVisibility(side, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
-                Column(Modifier.width(300.dp).fillMaxHeight().background(Panel).border(1.dp, Line)) {
+                Column(Modifier.width(288.dp).fillMaxHeight().background(Panel).border(1.dp, Line)) {
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("File" to "Files", "Commits" to "Logs", "Issues" to "Issues", "PR" to "PR", "Releases" to "Release", "Setting" to "Setting",
                             "Branch" to "Branch", "Actions" to "Actions", "README" to "README", "Secrets" to "Secrets", "Kolab" to "Kolab").forEach { (id, label) ->
                             val on = s.tab == id
                             val c = if (on) Color(0xFF2F81F7) else Muted
-                            Column(Modifier.clickable { s.tab = id }.width(62.dp).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.clickable { s.tab = id }.width(48.dp).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Ic(mapOf("File" to Fa.Code, "Commits" to Fa.History, "Issues" to Fa.Issue, "PR" to Fa.Pr, "Releases" to Fa.Tag, "Setting" to Fa.Gear,
-                                    "Branch" to Fa.Branch, "Actions" to Fa.Play, "README" to Fa.Book, "Secrets" to Fa.Key, "Kolab" to Fa.Users)[id]!!, c)
-                                Text(label, color = c, fontSize = 10.sp)
-                                Box(Modifier.padding(top = 4.dp).height(2.dp).width(40.dp).background(if (on) c else Color.Transparent))
+                                    "Branch" to Fa.Branch, "Actions" to Fa.Play, "README" to Fa.Book, "Secrets" to Fa.Key, "Kolab" to Fa.Users)[id]!!, c, 12.dp)
+                                Text(label, color = c, fontSize = 10.sp, maxLines = 1)
+                                Box(Modifier.padding(top = 4.dp).height(2.dp).width(36.dp).background(if (on) c else Color.Transparent))
                             }
                         }
                     }
@@ -202,10 +225,10 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                     when (s.tab) {
                         "File" -> LazyColumn(Modifier.padding(horizontal = 8.dp)) {
                             item {
-                                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari file...", fontSize = 12.sp) }, leadingIcon = { Ic(Fa.Search, Muted, 11.dp) }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                                McInput(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari file...", fontSize = 12.sp) }, leadingIcon = { Ic(Fa.Search, Muted, 11.dp) }, singleLine = true, shape = RoundedCornerShape(8.dp))
                                 UploadBar(api, s) { reload++ }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(fresh, { fresh = it }, Modifier.weight(1f), placeholder = { Text("File baru di /${s.path}") }, singleLine = true)
+                                    McInput(fresh, { fresh = it }, Modifier.weight(1f), placeholder = { Text("File baru di /${s.path}") }, singleLine = true)
                                     Action("+ Buat", fresh.isNotBlank()) {
                                         val p = if (s.path.isEmpty()) fresh.trim() else "${s.path}/${fresh.trim()}"
                                         if (tree.none { it.first == p } && s.docs.none { it.key == s.key(p) }) {
@@ -227,7 +250,7 @@ fun Editor(api: Api, s: GitState, work: java.io.File, exit: () -> Unit) {
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (dir) Ic(if (p in opened) Fa.ChevDown else Fa.Right, Muted, 9.dp) else Spacer(Modifier.width(9.dp))
                                     Ic(if (!dir) Fa.File else if (p in opened) Fa.FolderOpen else Fa.Folder, if (dir) Color(0xFF2F81F7) else Muted, 13.dp)
-                                    Text(if (search.isBlank()) p.substringAfterLast('/') else p, color = Color(0xFFD1D5DB), fontSize = 14.sp, maxLines = 1)
+                                    Text(if (search.isBlank()) p.substringAfterLast('/') else p, color = Color(0xFFD1D5DB), fontSize = 13.sp, maxLines = 1)
                                 }
                             }
                         }

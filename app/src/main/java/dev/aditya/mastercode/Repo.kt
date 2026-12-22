@@ -87,7 +87,7 @@ fun RepoTab(api: Api, s: GitState) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (msg.isNotEmpty()) Text(msg)
     if (hint != null) Row {
-        OutlinedTextField(input, { input = it }, Modifier.weight(1f), label = { Text(hint) }, singleLine = true)
+        McInput(input, { input = it }, Modifier.weight(1f), label = { Text(hint) }, singleLine = true)
         TextButton({
             val v = input.trim()
             if (v.isNotEmpty()) go {

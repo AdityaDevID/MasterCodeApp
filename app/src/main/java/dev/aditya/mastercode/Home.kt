@@ -58,39 +58,55 @@ fun Dashboard(api: Api, s: GitState) {
             msg = ""
         } catch (e: CancellationException) { throw e } catch (e: Exception) { msg = e.message ?: "Gagal" }
     }
+    var sort by remember { mutableStateOf("Terbaru") }
+    var create by remember { mutableStateOf(false) }
     fun match(r: JSONObject, f: String) = when (f) {
         "Private" -> r.optBoolean("private")
-        "Bintang" -> r.optInt("stargazers_count") > 0
+        "Repository" -> r.getJSONObject("owner").str("login") == me
         "Collaboration" -> r.getJSONObject("owner").str("login") != me
         else -> true
     }
-    val shown = repos.filter { match(it, filter) && it.str("full_name").contains(q, true) }
-    LazyColumn(Modifier.padding(horizontal = 12.dp)) {
+    val found = repos.filter { match(it, filter) && it.str("full_name").contains(q, true) }
+    val shown = when (sort) {
+        "Bintang" -> found.sortedByDescending { it.optInt("stargazers_count") }
+        "Nama A–Z" -> found.sortedBy { it.str("name").lowercase() }
+        else -> found
+    }
+    if (create) AlertDialog({ create = false }, {
+        McButton({ create = false; scope.launch {
+            try { s.open(JSONObject(api.call("/user/repos", "POST", JSONObject().put("name", fresh.trim()).put("auto_init", true).put("private", true))).getString("full_name")) }
+            catch (e: Exception) { msg = e.message ?: "Gagal" }
+        } }, enabled = fresh.isNotBlank()) { Text("Buat") }
+    }, dismissButton = { McButton({ create = false }, ghost = true) { Text("Batal") } },
+        title = { Text("Repo baru (private)") }, text = { McInput(fresh, { fresh = it }, Modifier.fillMaxWidth(), placeholder = { Text("nama-repo") }, singleLine = true) })
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greet = when (hour) { in 4..10 -> "Selamat pagi"; in 11..14 -> "Selamat siang"; in 15..17 -> "Selamat sore"; else -> "Selamat malam" }
+    LazyColumn(Modifier.padding(horizontal = 14.dp)) {
         item {
-            McCard {
-                Text("Halo, $me 👋", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Kelola repository GitHub kamu", color = Muted)
+            val hero = RoundedCornerShape(22.dp)
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Panel.copy(alpha = .6f), hero).border(1.dp, Line, hero).padding(18.dp)) {
+                Text("$greet,", color = Muted, fontSize = 13.sp)
+                Text(me.ifEmpty { "Developer" }, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text("Pilih project di bawah dan lanjutkan ngodingnya.", Modifier.padding(top = 6.dp, bottom = 10.dp), color = Muted, fontSize = 13.sp)
+                McButton({ fresh = ""; create = true }) { Text("+ Repo baru") }
             }
-            listOf("Semua", "Private", "Bintang", "Collaboration").chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { f ->
-                        McCard({ filter = f }, Modifier.weight(1f)) {
-                            Ic(when (f) { "Private" -> Fa.Lock; "Bintang" -> Fa.Star; "Collaboration" -> Fa.Users; else -> Fa.Book }, Color(0xFF2F81F7), 16.dp)
-                            Text("${repos.count { match(it, f) }}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Text(if (f == "Semua") "Repository" else f, color = if (filter == f) MaterialTheme.colorScheme.primary else Muted)
+            Spacer(Modifier.height(4.dp))
+            listOf("Repository" to repos.size, "Private" to repos.count { it.optBoolean("private") },
+                "Bintang" to repos.sumOf { it.optInt("stargazers_count") }, "Collaboration" to repos.count { match(it, "Collaboration") })
+                .chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { (label, n) ->
+                            McCard(modifier = Modifier.weight(1f)) {
+                                Text("$n", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(label, color = Muted, fontSize = 11.sp)
+                            }
                         }
                     }
                 }
-            }
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Cari repository...", fontSize = 13.sp) }, leadingIcon = { Ic(Fa.Search, Muted) }, shape = RoundedCornerShape(12.dp), singleLine = true)
-            Row {
-                OutlinedTextField(fresh, { fresh = it }, Modifier.weight(1f), label = { Text("Repo baru (private)") }, singleLine = true)
-                TextButton({ scope.launch {
-                    try { s.open(JSONObject(api.call("/user/repos", "POST", JSONObject().put("name", fresh.trim()).put("auto_init", true).put("private", true))).getString("full_name")) }
-                    catch (e: Exception) { msg = e.message ?: "Gagal" }
-                } }, enabled = fresh.isNotBlank()) { Text("Buat") }
-            }
-            if (msg.isNotEmpty()) Text(msg)
+            McInput(q, { q = it }, Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("Cari repository...") }, leadingIcon = { Ic(Fa.Search, Muted, 12.dp) }, singleLine = true)
+            Chips(listOf("Semua", "Repository", "Private", "Collaboration"), filter) { filter = it }
+            Chips(listOf("Terbaru", "Bintang", "Nama A–Z"), sort) { sort = it }
+            if (msg.isNotEmpty()) Text(msg, color = Muted, fontSize = 12.sp)
         }
         items(shown) { r -> RepoCard(r) { s.open(r.str("full_name")) } }
     }
@@ -123,7 +139,7 @@ fun Explore(api: Api, s: GitState) {
     Column(Modifier.padding(horizontal = 12.dp)) {
         Chips(listOf("Notifikasi", "Cari Repo", "Cari User", "Starred", "Gists", "Organisasi", "Followers", "Following", "Profil"), tab) { tab = it; sent = ""; q = "" }
         if (search) Row {
-            OutlinedTextField(q, { q = it }, Modifier.weight(1f), singleLine = true)
+            McInput(q, { q = it }, Modifier.weight(1f), singleLine = true)
             TextButton({ sent = q.trim() }) { Text("Cari") }
         }
         if (msg.isNotEmpty()) Text(msg)
@@ -167,12 +183,12 @@ fun Extra(api: Api, s: GitState) {
         item {
             McCard { Text(text) }
             if (s.tab == "Setting") {
-                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("Deskripsi") })
-                Button({ go { api.call(r, "PATCH", JSONObject().put("description", input)); text = "Deskripsi disimpan" } }) { Text("Simpan") }
-                OutlinedButton({ go { val p = !JSONObject(api.call(r)).getBoolean("private"); api.call(r, "PATCH", JSONObject().put("private", p)); text = if (p) "Private" else "Public" } }) { Text("Ubah Public / Private") }
+                McInput(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("Deskripsi") })
+                McButton({ go { api.call(r, "PATCH", JSONObject().put("description", input)); text = "Deskripsi disimpan" } }) { Text("Simpan") }
+                McButton({ go { val p = !JSONObject(api.call(r)).getBoolean("private"); api.call(r, "PATCH", JSONObject().put("private", p)); text = if (p) "Private" else "Public" } }, ghost = true) { Text("Ubah Public / Private") }
                 var sure by remember { mutableStateOf("") }
-                OutlinedTextField(sure, { sure = it }, Modifier.fillMaxWidth(), label = { Text("Ketik ${s.repo} untuk hapus") })
-                Button({ go { api.call(r, "DELETE"); s.repo = "" } }, enabled = sure == s.repo) { Text("Hapus repository") }
+                McInput(sure, { sure = it }, Modifier.fillMaxWidth(), label = { Text("Ketik ${s.repo} untuk hapus") })
+                McButton({ go { api.call(r, "DELETE"); s.repo = "" } }, enabled = sure == s.repo) { Text("Hapus repository") }
             }
         }
         items(secrets) { n -> McCard { Text(n) } }

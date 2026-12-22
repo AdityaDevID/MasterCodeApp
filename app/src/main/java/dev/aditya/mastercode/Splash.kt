@@ -82,7 +82,8 @@ fun Root() {
         }
     }
     Crossfade(ready, label = "root") { ok -> if (ok) App() else Loader() }
+    if (ready && update.isEmpty()) SupportDialog()
     if (update.isNotEmpty()) AlertDialog({}, {
-        Button({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(RELEASES))) }) { Text("Update sekarang") }
+        McButton({ ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(RELEASES))) }) { Text("Update sekarang") }
     }, title = { Text("Update tersedia $update") }, text = { Text("Versi ini sudah lama. Kamu harus update untuk melanjutkan.") })
 }

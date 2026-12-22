@@ -35,6 +35,13 @@ import androidx.compose.ui.text.font.FontWeight
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    // ukuran dibuat rapat seperti web, tidak ikut membesar karena setelan font/tampilan HP
+    override fun attachBaseContext(base: android.content.Context) {
+        val c = android.content.res.Configuration(base.resources.configuration)
+        c.fontScale = minOf(c.fontScale, 1f)
+        c.densityDpi = (minOf(c.densityDpi, android.util.DisplayMetrics.DENSITY_DEVICE_STABLE) * 0.9f).toInt()
+        super.attachBaseContext(base.createConfigurationContext(c))
+    }
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         setContent {
@@ -42,9 +49,10 @@ class MainActivity : ComponentActivity() {
                 surfaceVariant = Panel, onSurface = Color(0xFFE6EDF3), onSurfaceVariant = Muted, surfaceContainer = Panel, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF1F3A63))) {
                 val d = Typography()
                 val f = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(R.font.sora))
-                MaterialTheme(typography = d.copy(bodyLarge = d.bodyLarge.copy(fontFamily = f), bodyMedium = d.bodyMedium.copy(fontFamily = f),
-                    bodySmall = d.bodySmall.copy(fontFamily = f), titleLarge = d.titleLarge.copy(fontFamily = f), labelLarge = d.labelLarge.copy(fontFamily = f),
-                    labelMedium = d.labelMedium.copy(fontFamily = f), headlineLarge = d.headlineLarge.copy(fontFamily = f))) {
+                fun TextStyle.web(size: Int) = copy(fontFamily = f, fontSize = size.sp, lineHeight = (size + 6).sp, letterSpacing = 0.sp)
+                MaterialTheme(typography = d.copy(bodyLarge = d.bodyLarge.web(14), bodyMedium = d.bodyMedium.web(13), bodySmall = d.bodySmall.web(12),
+                    titleLarge = d.titleLarge.web(17), headlineSmall = d.headlineSmall.web(17), labelLarge = d.labelLarge.web(12),
+                    labelMedium = d.labelMedium.web(11), headlineLarge = d.headlineLarge.web(24))) {
                     Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Root() }
                 }
             }
@@ -57,15 +65,16 @@ val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
 
 @Composable
 fun McCard(onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val m = modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Panel)
-        .border(1.dp, Line, RoundedCornerShape(16.dp))
-    Column((if (onClick != null) m.clickable(onClick = onClick) else m).padding(14.dp), content = content)
+    val shape = RoundedCornerShape(17.dp)
+    val m = modifier.fillMaxWidth().padding(vertical = 4.dp).clip(shape)
+        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Panel, Panel.copy(alpha = .7f)))).border(1.dp, Line, shape)
+    Column((if (onClick != null) m.clickable(onClick = onClick) else m).padding(horizontal = 14.dp, vertical = 12.dp), content = content)
 }
 
 @Composable
 fun Chips(all: List<String>, selected: String, pick: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        all.forEach { FilterChip(selected == it, { pick(it) }, { Text(it) }, Modifier.padding(end = 6.dp), shape = RoundedCornerShape(50)) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        all.forEach { McChip(it, selected == it) { pick(it) } }
     }
 }
 
@@ -81,21 +90,21 @@ fun App() {
     if (token.isEmpty()) {
         var input by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.logo), "MasterCode", Modifier.size(140.dp))
+            Image(painterResource(R.drawable.logo), "MasterCode", Modifier.size(96.dp))
             McCard {
                 Text("Masuk ke MasterCode", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("Token hanya disimpan di HP ini", color = Muted)
-                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("GitHub token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                Button({ token = input.trim(); prefs.edit().putString("token", token).apply() }, Modifier.fillMaxWidth(), enabled = input.isNotBlank()) { Text("Login dengan token") }
+                McInput(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("GitHub token") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                McButton({ token = input.trim(); prefs.edit().putString("token", token).apply() }, Modifier.fillMaxWidth(), enabled = input.isNotBlank()) { Text("Login dengan token") }
             }
             Text("by AdityaDevID • github.com/AdityaDevID", color = Muted, fontSize = 12.sp)
         }
     } else {
         val api = remember(token) { Api(token) }
         Column {
-            if (!editing) Row(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp).clip(CircleShape))
-                Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (!editing) Row(Modifier.fillMaxWidth().background(Base).padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), null, Modifier.size(30.dp).clip(CircleShape))
+                Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 TextButton({ prefs.edit().clear().apply(); token = ""; nav = "Dashboard" }) { Text("Logout") }
             }
 
@@ -107,13 +116,20 @@ fun App() {
                     else -> Dashboard(api, s)
                 }
             }
-            if (!editing) NavigationBar(containerColor = Panel) {
-                listOf("Dashboard" to "⌂", "Jelajah" to "⌕", "Terminal" to ">_").forEach { (n, icon) ->
-                    NavigationBarItem(nav == n, {
-                        // jangan buang editan yang belum di-commit
-                        if (n != "Terminal") { s.repo = ""; s.file = null }
-                        nav = n
-                    }, { Text(icon, fontSize = 18.sp) }, label = { Text(n) })
+            if (!editing) {
+                HorizontalDivider(color = Line)
+                Row(Modifier.fillMaxWidth().background(Panel)) {
+                    listOf("Dashboard" to Fa.Book, "Jelajah" to Fa.Search, "Terminal" to Fa.Term).forEach { (n, icon) ->
+                        val c = if (nav == n) Accent else Muted
+                        Column(Modifier.weight(1f).clickable {
+                            // jangan buang editan yang belum di-commit
+                            if (n != "Terminal") { s.repo = ""; s.file = null }
+                            nav = n
+                        }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Ic(icon, c, 15.dp)
+                            Text(n, color = c, fontSize = 10.sp)
+                        }
+                    }
                 }
             }
         }
