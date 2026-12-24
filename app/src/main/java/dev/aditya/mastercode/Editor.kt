@@ -143,7 +143,7 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
             busy = false
         }
     }
-    LaunchedEffect(s.repo, s.branch, reload) {
+    LaunchedEffect(s.repo, s.branch, reload, Uploads.version) {
         try {
             val info = JSONObject(api.call(r))
             canEdit = info.optJSONObject("permissions")?.optBoolean("push") == true
@@ -228,6 +228,12 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
         }
         HorizontalDivider(color = Line)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (Uploads.job != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (Uploads.msg.isNotEmpty()) Row(Modifier.fillMaxWidth().background(Panel).padding(12.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(Uploads.msg, Modifier.weight(1f), color = Gray, fontSize = 11.sp, maxLines = 2)
+            Btn(null, if (Uploads.job != null) "Batalkan" else "Tutup") { if (Uploads.job != null) Uploads.cancel() else Uploads.msg = "" }
+        }
+        Uploads.Dialogs()
         if (!canEdit && branches.isNotEmpty()) Text("Mode lihat saja — kamu bukan pemilik repo ini. Pakai tombol Copy di atas buat nyalin ke akunmu.",
             Modifier.fillMaxWidth().background(Color(0x66422006)).padding(12.dp, 8.dp), color = Color(0xFFFDE047), fontSize = 12.sp)
 
@@ -342,7 +348,7 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
                                         Btn(Fa.Play, border = false) { ask = Ask("Nama link video", "", "Buat") { create("$it.videolink") } }
                                         Spacer(Modifier.weight(1f))
                                     }
-                                    UploadBar(api, s) { reload++ }
+                                    UploadBar(api, s)
                                 }
                                 HorizontalDivider(color = Line)
                             }
@@ -376,6 +382,7 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
                                 key(part) { if (part == "Kolab") RepoTab(api, s, part) else Extra(api, s, part) }
                             }
                         }
+                        "Releases" -> Column(Modifier.padding(8.dp)) { ReleasePanel(api, s) }
                         else -> key(s.tab) { Column(Modifier.padding(8.dp)) { RepoTab(api, s) } }
                     }
                 }
@@ -387,7 +394,7 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
 
     target?.let { n ->
         Sheet(n.path, { target = null }) {
-            if (!n.dir && ext(n.path) == "zip") Entry(Fa.Down, "Extract di sini", Color(0xFF34D399)) { target = null; go { status = extractHere(ctx, api, s, n.path, n.sha); reload++ } }
+            if (!n.dir && ext(n.path) == "zip") Entry(Fa.Down, "Extract di sini", Color(0xFF34D399)) { target = null; Uploads.here(ctx, api, s, n.path, n.sha) }
             Entry(Fa.Copy, "Duplikasi") {
                 target = null
                 val name = n.path.substringAfterLast('/')
@@ -472,7 +479,7 @@ fun Editor(api: Api, s: GitState, exit: () -> Unit) {
         "test", "term" -> Dialog({ sheet = "" }, DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize().background(Base).padding(8.dp)) {
                 Row { Text(if (sheet == "test") "Test" else "Terminal", Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold); Btn(Fa.Xmark) { sheet = "" } }
-                if (sheet == "test") RepoTab(api, s, "Actions") else Terminal(api.token, s.repo)
+                if (sheet == "test") ActionsPanel(api, s) else Terminal(api.token, s.repo, s.branch)
             }
         }
     }
