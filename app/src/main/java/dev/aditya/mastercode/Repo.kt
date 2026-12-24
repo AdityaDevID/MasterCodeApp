@@ -17,7 +17,7 @@ private class Item(val label: String, val assetUrl: String? = null, val action: 
 private fun json(vararg p: Pair<String, Any>) = JSONObject().apply { p.forEach { put(it.first, it.second) } }
 
 @Composable
-fun RepoTab(api: Api, s: GitState) {
+fun RepoTab(api: Api, s: GitState, tab: String = s.tab) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf(listOf<Item>()) }
     var input by remember { mutableStateOf("") }
@@ -28,7 +28,6 @@ fun RepoTab(api: Api, s: GitState) {
     val r = "/repos/${s.repo}"
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var assetUrl by remember { mutableStateOf("") }
-    val tab = s.tab
     fun go(block: suspend () -> Unit) {
         if (busy) return
         scope.launch {

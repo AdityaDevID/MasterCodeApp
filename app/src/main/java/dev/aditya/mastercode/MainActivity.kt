@@ -32,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     // ukuran dibuat rapat seperti web, tidak ikut membesar karena setelan font/tampilan HP
@@ -84,7 +83,6 @@ fun App() {
     val prefs = remember { ctx.getSharedPreferences("mc", 0) }
     var token by remember { mutableStateOf(prefs.getString("token", "")!!) }
     var nav by remember { mutableStateOf("Dashboard") }
-    val work = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
     val s = remember(token) { GitState() }
     val editing = s.repo.isNotEmpty() && nav != "Terminal"
     if (token.isEmpty()) {
@@ -101,33 +99,44 @@ fun App() {
         }
     } else {
         val api = remember(token) { Api(token) }
-        Column {
-            if (!editing) Row(Modifier.fillMaxWidth().background(Base).padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(30.dp).clip(CircleShape))
-                Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                TextButton({ prefs.edit().clear().apply(); token = ""; nav = "Dashboard" }) { Text("Logout") }
-            }
-
-            Box(Modifier.weight(1f)) {
-                when {
-                    nav == "Terminal" -> Terminal()
-                    s.repo.isNotEmpty() -> Editor(api, s, work) { s.repo = ""; s.file = null }
-                    nav == "Jelajah" -> Explore(api, s)
-                    else -> Dashboard(api, s)
+        var drawer by remember { mutableStateOf(false) }
+        BackHandler(!editing && (drawer || nav != "Dashboard")) { if (drawer) drawer = false else nav = "Dashboard" }
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                if (!editing) {
+                    Row(Modifier.fillMaxWidth().background(Base).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable { drawer = true }.padding(9.dp)) { Ic(Fa.Bars, Color(0xFFD1D5DB), 18.dp) }
+                        Image(painterResource(R.drawable.logo), null, Modifier.padding(horizontal = 8.dp).size(30.dp).clip(CircleShape))
+                        Text("MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    HorizontalDivider(color = Line)
+                }
+                Box(Modifier.weight(1f)) {
+                    when {
+                        nav == "Terminal" -> Terminal()
+                        s.repo.isNotEmpty() -> Editor(api, s) { s.repo = ""; s.file = null }
+                        nav == "Dashboard" -> Dashboard(api, s)
+                        else -> Explore(api, s, nav)
+                    }
                 }
             }
-            if (!editing) {
-                HorizontalDivider(color = Line)
-                Row(Modifier.fillMaxWidth().background(Panel)) {
-                    listOf("Dashboard" to Fa.Book, "Jelajah" to Fa.Search, "Terminal" to Fa.Term).forEach { (n, icon) ->
-                        val c = if (nav == n) Accent else Muted
-                        Column(Modifier.weight(1f).clickable {
-                            // jangan buang editan yang belum di-commit
-                            if (n != "Terminal") { s.repo = ""; s.file = null }
-                            nav = n
-                        }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Ic(icon, c, 15.dp)
-                            Text(n, color = c, fontSize = 10.sp)
+            if (drawer) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { drawer = false })
+            androidx.compose.animation.AnimatedVisibility(drawer, enter = androidx.compose.animation.slideInHorizontally { -it }, exit = androidx.compose.animation.slideOutHorizontally { -it }) {
+                Column(Modifier.width(288.dp).fillMaxHeight().background(Panel).border(1.dp, Line).verticalScroll(rememberScrollState())) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.logo), null, Modifier.size(28.dp).clip(CircleShape))
+                        Text("  MasterCode", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Box(Modifier.clickable { drawer = false }.padding(6.dp)) { Ic(Fa.Xmark, Muted, 16.dp) }
+                    }
+                    HorizontalDivider(color = Line)
+                    listOf("Dashboard" to Fa.Book, "Organisasi" to Fa.Users, "Cari Repo" to Fa.Search, "Starred" to Fa.Star, "Notifikasi" to Fa.Issue,
+                        "Gists" to Fa.Code, "Followers" to Fa.Users, "Following" to Fa.Users, "Profil" to Fa.Globe, "Terminal" to Fa.Term, "Logout" to Fa.Left).forEach { (n, icon) ->
+                        Row(Modifier.fillMaxWidth().background(if (nav == n) Accent.copy(alpha = .15f) else Color.Transparent).clickable {
+                            drawer = false
+                            if (n == "Logout") { prefs.edit().clear().apply(); token = ""; nav = "Dashboard" } else nav = n
+                        }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Ic(icon, if (n == "Logout") Color(0xFFF87171) else Muted, 15.dp)
+                            Text(n, fontSize = 14.sp)
                         }
                     }
                 }

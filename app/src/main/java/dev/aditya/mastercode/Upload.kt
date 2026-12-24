@@ -147,6 +147,7 @@ fun UploadBar(api: Api, s: GitState, done: () -> Unit) {
                 if (sync && !ask("Hapus SEMUA file di ${s.path.ifEmpty { "root repo" }} yang tidak ada di ZIP?")) { msg = "Dibatalkan"; return@launch }
                 val files = withContext(Dispatchers.IO) { collect() }
                 check(files.isNotEmpty()) { "Tidak ada file" }
+                if (!ask("Commit ${files.size} file ke ${s.branch}?")) { msg = "Dibatalkan"; return@launch }
                 msg = commit(api, s, files, title, sync, includeAll, ask) { msg = it }
                 done()
             } catch (e: CancellationException) { msg = "Dibatalkan"; throw e } catch (e: Exception) { msg = e.message ?: "Upload gagal" }
@@ -187,6 +188,16 @@ fun UploadBar(api: Api, s: GitState, done: () -> Unit) {
         }
         if (job != null) TextButton({ answer(false); job?.cancel() }) { Text("Batalkan") }
     }
-    McInput(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Judul commit upload (opsional)") }, singleLine = true)
-    if (msg.isNotEmpty()) Text(msg, maxLines = 3)
+        if (msg.isNotEmpty()) Text(msg, maxLines = 3)
+}
+
+suspend fun extractHere(ctx: Context, api: Api, s: GitState, path: String, sha: String): String {
+    val tmp = java.io.File(ctx.cacheDir, "extract.zip")
+    tmp.writeBytes(android.util.Base64.decode(org.json.JSONObject(api.call("/repos/${s.repo}/git/blobs/$sha")).getString("content"), 0))
+    val old = s.path
+    s.path = path.substringBeforeLast('/', "")
+    try {
+        val files = withContext(Dispatchers.IO) { unzip(ctx, Uri.fromFile(tmp)) }
+        return commit(api, s, files, "Extract $path", false, false, { true }) {}
+    } finally { s.path = old; tmp.delete() }
 }

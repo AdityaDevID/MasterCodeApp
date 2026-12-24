@@ -113,8 +113,8 @@ fun Dashboard(api: Api, s: GitState) {
 }
 
 @Composable
-fun Explore(api: Api, s: GitState) {
-    var tab by remember { mutableStateOf("Notifikasi") }
+fun Explore(api: Api, s: GitState, start: String) {
+    var tab by remember(start) { mutableStateOf(start) }
     var q by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf("") }
     var rows by remember(tab, sent) { mutableStateOf(listOf<JSONObject>()) }
@@ -137,7 +137,8 @@ fun Explore(api: Api, s: GitState) {
         } catch (e: CancellationException) { throw e } catch (e: Exception) { msg = e.message ?: "Gagal" }
     }
     Column(Modifier.padding(horizontal = 12.dp)) {
-        Chips(listOf("Notifikasi", "Cari Repo", "Cari User", "Starred", "Gists", "Organisasi", "Followers", "Following", "Profil"), tab) { tab = it; sent = ""; q = "" }
+        if (search) Chips(listOf("Cari Repo", "Cari User"), tab) { tab = it; sent = ""; q = "" }
+        else Text(tab, Modifier.padding(vertical = 10.dp), fontWeight = FontWeight.Bold)
         if (search) Row {
             McInput(q, { q = it }, Modifier.weight(1f), singleLine = true)
             TextButton({ sent = q.trim() }) { Text("Cari") }
@@ -163,7 +164,7 @@ fun Explore(api: Api, s: GitState) {
 }
 
 @Composable
-fun Extra(api: Api, s: GitState) {
+fun Extra(api: Api, s: GitState, section: String) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("Memuat...") }
     var secrets by remember { mutableStateOf(listOf<String>()) }
@@ -172,7 +173,7 @@ fun Extra(api: Api, s: GitState) {
     fun go(block: suspend () -> Unit) { scope.launch { try { block() } catch (e: Exception) { text = e.message ?: "Gagal" } } }
     LaunchedEffect(Unit) {
         go {
-            when (s.tab) {
+            when (section) {
                 "README" -> text = String(android.util.Base64.decode(JSONObject(api.call("$r/readme")).getString("content"), 0))
                 "Secrets" -> { secrets = arr(JSONObject(api.call("$r/actions/secrets")).getJSONArray("secrets")).map { it.str("name") }; text = "${secrets.size} secret" }
                 else -> { val j = JSONObject(api.call(r)); input = j.str("description"); text = if (j.optBoolean("private")) "Private" else "Public" }
@@ -182,7 +183,7 @@ fun Extra(api: Api, s: GitState) {
     LazyColumn {
         item {
             McCard { Text(text) }
-            if (s.tab == "Setting") {
+            if (section == "Setting") {
                 McInput(input, { input = it }, Modifier.fillMaxWidth(), label = { Text("Deskripsi") })
                 McButton({ go { api.call(r, "PATCH", JSONObject().put("description", input)); text = "Deskripsi disimpan" } }) { Text("Simpan") }
                 McButton({ go { val p = !JSONObject(api.call(r)).getBoolean("private"); api.call(r, "PATCH", JSONObject().put("private", p)); text = if (p) "Private" else "Public" } }, ghost = true) { Text("Ubah Public / Private") }
